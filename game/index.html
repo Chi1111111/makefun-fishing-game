@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Last Light Ledger — a fishing game</title>
+<style>
+ body{margin:0;background:#0b1d2a;color:#f4e9d4;font-family:Georgia,serif;display:flex;flex-direction:column;align-items:center}
+ h1{margin:10px 0 2px;font-size:26px;letter-spacing:2px;color:#ffd98a}
+ p{margin:2px 0 8px;color:#bcd6e2;font-size:14px}
+ canvas{background:linear-gradient(#f7b267 0%,#e76f51 34%,#14586e 35%,#0a3448 100%);border:3px solid #ffd98a;border-radius:10px;cursor:pointer}
+ #bar{width:960px;display:flex;gap:8px;margin:8px 0}
+ button{background:#17455c;color:#f4e9d4;border:1px solid #ffd98a;border-radius:6px;padding:7px 12px;font-family:Georgia,serif;cursor:pointer}
+ button:hover{background:#1f5a76} button:disabled{opacity:.45;cursor:default}
+</style></head><body>
+<h1>LAST LIGHT LEDGER</h1>
+<p>Hold <b>SPACE</b> or mouse to charge the cast, release to throw. When <b>!</b> flashes, press again to hook, then keep the tension needle in the green to land the fish. Earn <b>300 coins</b> before your 12 casts run out — the logbook keeps the day's worth.</p>
+<canvas id="c" width="960" height="540"></canvas>
+<div id="bar">
+ <button id="rod">Better Rod — 60c (wider green zone)</button>
+ <button id="lure">Golden Lure — 80c (rarer fish)</button>
+ <button id="lamp">Lantern — 50c (+3 casts)</button>
+ <button id="again">New Day</button>
+</div>
+<script>
+"use strict";
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const SPECIES=[
+ {name:'Pond Minnow',min:5,max:12,col:'#cfe8ef',deep:0},
+ {name:'Copper Perch',min:14,max:30,col:'#e8a15c',deep:0},
+ {name:'Reed Pike',min:32,max:58,col:'#7fb069',deep:1},
+ {name:'Moon Trout',min:55,max:95,col:'#b8c7ff',deep:1},
+ {name:'Ember Koi',min:90,max:150,col:'#ff7b54',deep:2},
+ {name:'The Ledger Leviathan',min:180,max:260,col:'#ffd98a',deep:2}];
+let S;
+function reset(){S={coins:0,casts:12,caught:0,log:[],phase:'aim',power:0,dir:1,bob:null,biteAt:0,fish:null,tension:50,tDir:1,msg:'Hold to charge your cast.',rod:0,lure:0,t:0,ripples:[]};}
+reset();
+const keys={};
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();press();}});
+addEventListener('keyup',e=>{if(e.code==='Space')release();});
+cv.addEventListener('mousedown',press);addEventListener('mouseup',release);
+function press(){
+ if(S.phase==='aim'&&S.casts>0){S.phase='charge';S.power=0;S.dir=1;}
+ else if(S.phase==='wait'&&S.biteAt&&performance.now()>=S.biteAt&&performance.now()<S.biteAt+650){
+   S.phase='reel';S.tension=50;S.msg='Hooked! Tap SPACE / click to pull, keep the needle green!';}
+ else if(S.phase==='reel'){S.tension=Math.min(100,S.tension+11);S.msg='Reeling… ease off before the needle leaves the green.';}
+ else if(S.phase==='wait'){S.msg='Too soon — the fish spooked.';endCast();}
+}
+function release(){
+ if(S.phase!=='charge')return;
+ const dist=180+S.power*6.4; // 180..820 px out
+ S.bob={x:150+dist,y:300+S.power*1.7};
+ S.phase='wait';S.casts--;
+ const deep=S.power>72?2:S.power>38?1:0;
+ const pool=SPECIES.filter(s=>s.deep<=deep&&(S.lure||s.deep<2||Math.random()<0.35));
+ S.fish=pool[Math.floor(Math.random()*pool.length)];
+ S.biteAt=performance.now()+900+Math.random()*2600;
+ S.msg='The bobber settles… watch for the !';
+ for(let i=0;i<5;i++)S.ripples.push({x:S.bob.x,y:S.bob.y,r:4+i*7,a:0.7});
+}
+function endCast(){S.bob=null;S.fish=null;S.biteAt=0;
+ if(S.casts<=0){S.phase='done';S.msg=S.coins>=300?'The ledger balances: '+S.coins+' coins. A fine day.':'Dark falls with '+S.coins+' coins. The ledger asks for 300.';}
+ else S.phase='aim';}
+function landFish(){
+ const f=S.fish,kg=(0.3+Math.random()*4.7).toFixed(1);
+ const val=Math.round(f.min+Math.random()*(f.max-f.min));
+ S.coins+=val;S.caught++;
+ S.log.unshift(f.name+' · '+kg+' kg · '+val+'c');
+ S.msg='Landed a '+f.name+' ('+kg+' kg) — '+val+' coins in the ledger!';
+ endCast();
+}
+function buy(kind,cost,fn){if(S.coins>=cost&&S.phase!=='reel'){S.coins-=cost;fn();S.msg='Bought. The shopkeeper nods at your ledger.';}}
+document.getElementById('rod').onclick=()=>buy('rod',60,()=>S.rod++);
+document.getElementById('lure').onclick=()=>buy('lure',80,()=>S.lure=1);
+document.getElementById('lamp').onclick=()=>buy('lamp',50,()=>S.casts+=3);
+document.getElementById('again').onclick=()=>reset();
+function drawFish(px,py,col,flip,scale){
+ x.save();x.translate(px,py);x.scale((flip?-1:1)*(scale||1),scale||1);
+ x.fillStyle=col;x.beginPath();x.ellipse(0,0,26,11,0,0,7);x.fill();
+ x.beginPath();x.moveTo(-24,0);x.lineTo(-40,-13);x.lineTo(-40,13);x.closePath();x.fill();
+ x.fillStyle='#0b1d2a';x.beginPath();x.arc(15,-3,3,0,7);x.fill();x.restore();
+}
+function frame(now){
+ S.t=now/1000;
+ if(S.phase==='charge'){S.power+=S.dir*1.6;if(S.power>=100||S.power<=0)S.dir*=-1;S.power=Math.max(0,Math.min(100,S.power));}
+ if(S.phase==='wait'&&S.biteAt&&now>S.biteAt+650){S.msg='It slipped the hook…';endCast();}
+ if(S.phase==='reel'){
+   S.tension-=0.55+Math.random()*0.5;
+   const lo=34-S.rod*6,hi=72+S.rod*6;
+   if(S.tension<lo-22){S.msg='Line went slack — the fish is gone.';endCast();}
+   else if(S.tension>hi+22){S.msg='SNAP. The line could not hold it.';endCast();}
+   else if(now%16<8&&S.tension>=lo&&S.tension<=hi){S.reelProg=(S.reelProg||0)+1;if(S.reelProg>150){S.reelProg=0;landFish();}}
+ }
+ // sky sun
+ x.clearRect(0,0,960,540);
+ const g=x.createLinearGradient(0,0,0,540);g.addColorStop(0,'#f7b267');g.addColorStop(.34,'#e76f51');g.addColorStop(.35,'#14586e');g.addColorStop(1,'#07293d');
+ x.fillStyle=g;x.fillRect(0,0,960,540);
+ x.fillStyle='#ffe3a3';x.beginPath();x.arc(800,120,44,0,7);x.fill();
+ x.fillStyle='rgba(255,227,163,.35)';x.beginPath();x.arc(800,120,66,0,7);x.fill();
+ // distant hills + pier
+ x.fillStyle='#7a4a3a';x.beginPath();x.moveTo(0,190);x.lineTo(220,120);x.lineTo(430,190);x.closePath();x.fill();
+ x.fillStyle='#5d3a2e';x.fillRect(0,300,170,16);for(let i=0;i<5;i++)x.fillRect(14+i*36,316,10,90);
+ // water sparkle + fish shadows
+ x.strokeStyle='rgba(255,255,255,.25)';
+ for(let i=0;i<26;i++){const wy=215+((i*53)%300),wx=(i*137+S.t*22)%960;x.beginPath();x.moveTo(wx,wy);x.lineTo(wx+26,wy);x.stroke();}
+ for(let i=0;i<5;i++){const fx=260+((i*211+S.t*(14+i*5))%640),fy=330+i*38+Math.sin(S.t*2+i)*6;drawFish(fx,fy,'rgba(6,40,58,.55)',false,0.8);}
+ // angler
+ x.fillStyle='#243b4a';x.fillRect(112,238,16,64);x.beginPath();x.arc(120,224,13,0,7);x.fill();
+ x.fillStyle='#ffd98a';x.fillRect(98,208,46,7);x.fillRect(108,194,26,15);
+ x.strokeStyle='#3a2a1c';x.lineWidth=4;x.beginPath();x.moveTo(126,250);x.lineTo(210,168-(S.phase==='charge'?S.power*0.5:0));x.stroke();
+ // line + bobber
+ if(S.bob){x.strokeStyle='rgba(255,255,255,.85)';x.lineWidth=1.5;x.beginPath();x.moveTo(210,168);x.quadraticCurveTo((210+S.bob.x)/2,120,S.bob.x,S.bob.y);x.stroke();
+   const dip=(S.phase==='wait'&&S.biteAt&&now>=S.biteAt)?7:Math.sin(S.t*3)*2;
+   x.fillStyle='#e63946';x.beginPath();x.arc(S.bob.x,S.bob.y+dip,8,0,7);x.fill();
+   x.fillStyle='#fff';x.beginPath();x.arc(S.bob.x,S.bob.y+dip-3,8,Math.PI,0);x.fill();
+   if(S.phase==='reel'&&S.fish)drawFish(S.bob.x-30,S.bob.y+26,S.fish.col,true,1.25);
+   if(S.phase==='wait'&&S.biteAt&&now>=S.biteAt){x.fillStyle='#fff';x.font='bold 44px Georgia';x.fillText('!',S.bob.x-6,S.bob.y-24);}
+ }
+ S.ripples=S.ripples.filter(r=>r.a>0.02);
+ for(const r of S.ripples){r.r+=0.7;r.a-=0.008;x.strokeStyle='rgba(255,255,255,'+r.a+')';x.beginPath();x.ellipse(r.x,r.y,r.r,r.r*0.32,0,0,7);x.stroke();}
+ // HUD
+ x.fillStyle='rgba(7,32,46,.82)';x.fillRect(12,12,300,118);x.strokeStyle='#ffd98a';x.strokeRect(12,12,300,118);
+ x.fillStyle='#ffd98a';x.font='bold 19px Georgia';x.fillText('THE DAY\'S LEDGER',26,40);
+ x.fillStyle='#f4e9d4';x.font='16px Georgia';
+ x.fillText('Coins: '+S.coins+' / 300    Casts left: '+S.casts,26,66);
+ x.fillText('Fish landed: '+S.caught+(S.lure?'    Golden lure ✓':'')+(S.rod?'    Rod +'+S.rod:''),26,90);
+ x.fillStyle='#bcd6e2';x.font='13px Georgia';x.fillText(S.log[0]||'Nothing in the book yet.',26,114);
+ // log panel right
+ x.fillStyle='rgba(7,32,46,.82)';x.fillRect(742,196,206,150);x.strokeStyle='#ffd98a';x.strokeRect(742,196,206,150);
+ x.fillStyle='#ffd98a';x.font='bold 15px Georgia';x.fillText('CATCH LOG',756,220);
+ x.fillStyle='#f4e9d4';x.font='13px Georgia';
+ S.log.slice(0,7).forEach((l,i)=>x.fillText(l,756,244+i*15));
+ if(!S.log.length)x.fillText('— empty page —',756,244);
+ // power / tension meter
+ if(S.phase==='charge'||S.phase==='reel'){
+   const v=S.phase==='charge'?S.power:S.tension;
+   x.fillStyle='rgba(7,32,46,.85)';x.fillRect(330,492,300,26);
+   if(S.phase==='reel'){x.fillStyle='#3fae6a';const lo=34-S.rod*6,hi=72+S.rod*6;x.fillRect(330+lo*3,492,(hi-lo)*3,26);}
+   x.fillStyle=S.phase==='charge'?'#ffd98a':'#fff';x.fillRect(330+v*3-3,488,6,34);
+   x.fillStyle='#f4e9d4';x.font='13px Georgia';x.fillText(S.phase==='charge'?'CAST POWER':'LINE TENSION — keep it green',330,484);
+ }
+ x.fillStyle='rgba(7,32,46,.85)';x.fillRect(180,448,600,30);
+ x.fillStyle='#ffe9bd';x.font='16px Georgia';x.textAlign='center';x.fillText(S.msg,480,469);x.textAlign='left';
+ requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script></body></html>
